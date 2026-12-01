@@ -2,6 +2,7 @@
  * Página "Aprenda a notação" (/notacao, /en/notation): o que quer dizer cada letra dos tutoriais
  * e algoritmos. Cada movimento é um cartão; tocar no cartão mostra a seta e anima o giro no 3D.
  */
+import { holdBadgeHeight } from './moveBadge';
 import { fitText, tr } from '../core/i18n';
 import { PUZZLES, loadPuzzle } from '../core/registry';
 import { NOTATION_PUZZLES, algsPath, notationPath, puzzlePath } from '../core/router';
@@ -184,6 +185,7 @@ export async function renderNotation(app: HTMLElement, puzzleId = 'cube3') {
   view.setState(solved);
   root.querySelector('.view-reset')!.addEventListener('click', () => view.resetCamera());
   const badge = root.querySelector<HTMLElement>('.move-badge')!;
+  holdBadgeHeight(badge);
 
   /** mostra a seta, anima o giro, deixa um tempo para olhar e volta ao puzzle arrumado */
   async function demo(m: string, btn: HTMLElement) {

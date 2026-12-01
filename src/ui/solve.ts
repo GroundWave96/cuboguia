@@ -1,3 +1,4 @@
+import { holdBadgeHeight } from './moveBadge';
 import { getPuzzle, loadPuzzle } from '../core/registry';
 import { decodeState, encodeState, loadSpeed, loadState, saveMethod, saveSpeed } from '../core/store';
 import { PATTERN_PUZZLES_R, navigate, patternsPath, puzzlePath, solvePath } from '../core/router';
@@ -167,6 +168,7 @@ export async function renderSolve(app: HTMLElement, puzzleId: string, params: UR
   const mainBtn = panel.querySelector<HTMLButtonElement>('[data-act="main"]')!;
   const prevMoveBtn = panel.querySelector<HTMLButtonElement>('[data-act="prevMove"]')!;
   const badge = app.querySelector<HTMLElement>('.move-badge')!;
+  holdBadgeHeight(badge);
   const resumeNote = panel.querySelector<HTMLElement>('.resume-note')!;
 
   const stageIndex = (id: string) => sol.stages.findIndex((s) => s.id === id);

@@ -3,6 +3,7 @@
  * Cada cartão tem o desenho do resultado (calculado); tocar nele monta o padrão no 3D, um
  * movimento de cada vez, marcando na sequência o movimento atual.
  */
+import { holdBadgeHeight } from './moveBadge';
 import { tr } from '../core/i18n';
 import { cubeStateIcon } from '../core/icons';
 import { PUZZLES, loadPuzzle } from '../core/registry';
@@ -86,6 +87,7 @@ export async function renderPatterns(app: HTMLElement, puzzleId = 'cube3') {
   view.setState(solved);
   root.querySelector('.view-reset')!.addEventListener('click', () => view.resetCamera());
   const badge = root.querySelector<HTMLElement>('.move-badge')!;
+  holdBadgeHeight(badge);
   const tools = root.querySelector<HTMLElement>('.pt-tools')!;
   let current: Pattern | null = null;
   const ms = n <= 3 ? 300 : 260;
