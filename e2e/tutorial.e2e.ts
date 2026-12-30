@@ -19,7 +19,7 @@ for (const slug of SLUGS)
     await page.click('[data-act="prevMove"]');
     await expect(page.locator('.chip.done')).toHaveCount(0);
     // no celular, os longos param aqui (o caminho até o fim já é testado no computador)
-    if (long && info.project.name === 'celular') return check();
+    if (long && info.project.name !== 'computador') return check();
     // pula passo a passo até o fim
     for (let i = 0; i < 400 && !(await page.locator('.done-panel').count()); i++) await page.click('[data-act="nextStep"]');
     await expect(page.locator('.done-panel h2')).toContainText(/resolvido/i);
@@ -43,7 +43,8 @@ async function fakeVoice(page: import('@playwright/test').Page) {
   return () => page.evaluate(() => (window as unknown as { __said: { text: string; lang: string }[] }).__said);
 }
 
-test('mãos livres: fala o próximo movimento e um toque no cubo avança', async ({ page }) => {
+test('mãos livres: fala o próximo movimento e um toque no cubo avança', async ({ page }, info) => {
+  test.skip(info.project.name === 'iphone', 'o WebKit de teste no computador não tem voz');
   const check = trackErrors(page);
   const said = await fakeVoice(page);
   await openRandomTutorial(page, '3x3');
@@ -91,7 +92,8 @@ test('mãos livres: fala o próximo movimento e um toque no cubo avança', async
   check();
 });
 
-test('mãos livres em inglês fala em inglês', async ({ page }) => {
+test('mãos livres em inglês fala em inglês', async ({ page }, info) => {
+  test.skip(info.project.name === 'iphone', 'o WebKit de teste no computador não tem voz');
   const said = await fakeVoice(page);
   await openRandomTutorial(page, '2x2', '/en');
   await page.click('[data-act="handsfree"]');
@@ -101,7 +103,8 @@ test('mãos livres em inglês fala em inglês', async ({ page }) => {
   expect(last.text).not.toMatch(/Passo|horário|movimento/);
 });
 
-test('compartilhar o tutorial: pelo menu do aparelho ou copiando o link', async ({ page, context }) => {
+test('compartilhar o tutorial: pelo menu do aparelho ou copiando o link', async ({ page, context }, info) => {
+  test.skip(info.project.name === 'iphone', 'o WebKit de teste não libera a área de transferência');
   const check = trackErrors(page);
   await page.addInitScript(() => {
     const w = window as unknown as { __shared: unknown[] };

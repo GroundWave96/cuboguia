@@ -92,7 +92,7 @@ export function kiloPieces() {
   const below = (faces: V3[][], f: number) => clipPolyhedron(faces, geo.normals[f], kiloCut(f), -1);
 
   const pieces: { faces: V3[][]; stickers: number[] }[] = [];
-  const stickers: { index: number; poly: V3[]; normal: V3; facets: V3[][]; normals: V3[][] }[] = [];
+  const stickers: { index: number; poly: V3[]; normal: V3; facets: V3[][]; normals: V3[][]; outline: V3[] }[] = [];
 
   // cantos: além dos 3 planos das suas faces
   CORNERS.forEach((c) => {
@@ -137,7 +137,7 @@ export function kiloPieces() {
         }
         plate.dispose();
       }
-      stickers.push({ index: idx, poly: kite, normal: nf, facets, normals });
+      stickers.push({ index: idx, poly: kite, normal: nf, facets, normals, outline: top });
     });
   });
 

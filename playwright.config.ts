@@ -9,6 +9,7 @@ import { defineConfig, devices } from '@playwright/test';
  * No computador usa o Chrome instalado; no GitHub (CI) usa o Chromium do Playwright.
  */
 const PORT = 8788;
+const channel = process.env.CI ? undefined : 'chrome';
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '*.e2e.ts',
@@ -22,13 +23,14 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     locale: 'pt-BR',
-    channel: process.env.CI ? undefined : 'chrome',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'computador', use: { viewport: { width: 1366, height: 800 } } },
-    { name: 'celular', use: { ...devices['Pixel 7'], locale: 'pt-BR', channel: process.env.CI ? undefined : 'chrome' } },
+    { name: 'computador', use: { viewport: { width: 1366, height: 800 }, channel } },
+    // o iPhone só tem o motor do Safari (WebKit), em qualquer navegador: roda à parte os testes do site
+    { name: 'iphone', testMatch: ['layout.e2e.ts', 'tutorial.e2e.ts', 'screen.e2e.ts'], use: { ...devices['iPhone 13'], locale: 'pt-BR' } },
+    { name: 'celular', use: { ...devices['Pixel 7'], locale: 'pt-BR', channel } },
   ],
   webServer: {
     command: `npx wrangler pages dev dist --port ${PORT}`,

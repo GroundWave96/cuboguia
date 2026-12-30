@@ -118,6 +118,7 @@ const kilominx: PuzzleImpl = {
       })(),
       viewDirs: geo.vertices,
       radius: 1,
+      camDist: 4.3,
     });
   },
   net: [],

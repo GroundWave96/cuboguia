@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PuzzleState, PuzzleView } from '../../core/types';
 import { roundedPolyhedron } from './rounded';
 import { MoveArrow, arrowFor } from '../movearrow';
+import { Stage, UNKNOWN_HEX, easeInOut, frameGeometry, frameMaterial, framePulse, outlineOf, stickerColor } from '../stage';
 
 type V3 = [number, number, number];
 
@@ -22,9 +22,10 @@ export interface PolyViewOptions {
   /**
    * `poly` é o adesivo plano; adesivos curvos (Mastermorphix) trazem também `facets`, os
    * pedacinhos planos que formam a superfície (desenhados com sombreado suave) e `walls`, as
-   * paredes de corte da peça na mesma cor (peças de plástico colorido, sem adesivo)
+   * paredes de corte da peça na mesma cor (peças de plástico colorido, sem adesivo).
+   * `outline` é o contorno por onde passa a moldura do destaque (padrão: a borda do adesivo)
    */
-  stickers: { index: number; poly: V3[]; normal: V3; facets?: V3[][]; walls?: V3[][]; normals?: V3[][] }[];
+  stickers: { index: number; poly: V3[]; normal: V3; facets?: V3[][]; walls?: V3[][]; normals?: V3[][]; outline?: V3[] }[];
   bodyFaces: V3[][];
   palette: Record<string, string>;
   solved: PuzzleState;
@@ -35,6 +36,8 @@ export interface PolyViewOptions {
   defaultDir: V3;
   viewDirs: V3[];
   radius: number;
+  /** distância da câmera (padrão: 5,4 raios); menor = puzzle maior no quadro */
+  camDist?: number;
   /**
    * Peças separadas (opcional): cada uma é um sólido convexo com seus adesivos.
    * Com elas o visual ganha frestas entre as peças e o giro move as peças de verdade.
@@ -58,8 +61,6 @@ export interface PolyViewOptions {
   };
 }
 
-const UNKNOWN_HEX = '#3b4152';
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const v3 = (p: V3) => new THREE.Vector3(...p);
 
 /** triangulação em leque de um polígono convexo */
@@ -149,8 +150,9 @@ function roundedSticker(points: THREE.Vector3[], normal: THREE.Vector3, scale: n
   });
   shape.closePath();
   const geo = new THREE.ShapeGeometry(shape, 5);
+  const outline = shape.getPoints(5).slice(0, -1).map((p) => new THREE.Vector3(p.x, p.y, 0));
   const basis = new THREE.Matrix4().makeBasis(u, w, normal);
-  return { geo, center: c, quat: new THREE.Quaternion().setFromRotationMatrix(basis) };
+  return { geo, outline, center: c, quat: new THREE.Quaternion().setFromRotationMatrix(basis) };
 }
 
 /** corta um polígono convexo pelo semiespaço dot(p, n) * sign >= c * sign */
@@ -169,16 +171,17 @@ function clip(poly: THREE.Vector3[], n: THREE.Vector3, c: number, keepAbove: boo
 /** Visual 3D de um poliedro com adesivos (Megaminx, Pyraminx...). */
 export class PolyView implements PuzzleView {
   readonly element: HTMLDivElement;
-  private renderer: THREE.WebGLRenderer;
-  private scene = new THREE.Scene();
-  private camera: THREE.PerspectiveCamera;
-  private controls: OrbitControls;
-  private root = new THREE.Group();
+  private stage: Stage;
+  private root: THREE.Group;
   private body: THREE.Mesh;
   private pieceMeshes: THREE.Mesh[] = [];
   private pieceHomes: { pos: THREE.Vector3; quat: THREE.Quaternion }[] = [];
   private pieceOfSticker = new Map<number, number>();
-  private bodyMat = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide });
+  private bodyMat = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.55, side: THREE.DoubleSide });
+  /** contorno de cada adesivo (para a moldura do destaque, montada só quando aparece) */
+  private outlines: THREE.Vector3[][] = [];
+  private frames = new Map<number, THREE.Mesh>();
+  private frameMat = frameMaterial();
   private stickerMeshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   private homes: { pos: THREE.Vector3; quat: THREE.Quaternion }[] = [];
   private state: PuzzleState;
@@ -186,48 +189,20 @@ export class PolyView implements PuzzleView {
   private clickCb: ((i: number) => void) | null = null;
   private interactive = false;
   private hovered = -1;
-  private raf = 0;
-  private ro: ResizeObserver;
   private queue: Promise<void> = Promise.resolve();
-  private raycaster = new THREE.Raycaster();
-  private disposed = false;
   private readonly defaultCamPos: THREE.Vector3;
-  private camTween: { from: THREE.Vector3; to: THREE.Vector3; t0: number; dur: number } | null = null;
   private arrow = new MoveArrow();
   private hintMove: string | null = null;
-  private camWaiters: (() => void)[] = [];
   /** só nos puzzles que mudam de forma: cor de cada adesivo pelo dono e rotação de cada peça */
   private morphColors: string[] | null = null;
   private pieceQuats: THREE.Quaternion[] = [];
 
   constructor(container: HTMLElement, private o: PolyViewOptions) {
     this.state = [...o.solved];
-    this.element = document.createElement('div');
-    this.element.className = 'puzzle-view';
-    container.appendChild(this.element);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.element.appendChild(this.renderer.domElement);
-
-    this.camera = new THREE.PerspectiveCamera(32, 1, 0.05, 100);
-    this.defaultCamPos = v3(o.defaultDir).normalize().multiplyScalar(o.radius * 5.4);
-    this.camera.position.copy(this.defaultCamPos);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.enablePan = false;
-    this.controls.enableZoom = false;
-    this.controls.rotateSpeed = 0.8;
-    this.controls.autoRotateSpeed = 1.2;
-
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a8, 2.1));
-    const key = new THREE.DirectionalLight(0xffffff, 1.6);
-    key.position.set(5, 8, 6);
-    this.scene.add(key);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.7);
-    fill.position.set(-6, -3, -4);
-    this.scene.add(fill);
-    this.scene.add(this.root);
+    this.defaultCamPos = v3(o.defaultDir).normalize().multiplyScalar(o.camDist ?? o.radius * 5.4);
+    this.stage = new Stage(container, { camPos: this.defaultCamPos, near: 0.05, tick: (now) => this.tick(now) });
+    this.element = this.stage.element;
+    this.root = this.stage.root;
     this.root.add(this.arrow.group);
 
     this.body = this.buildBody(o.bodyFaces.map((f) => f.map(v3)));
@@ -250,22 +225,26 @@ export class PolyView implements PuzzleView {
     for (const st of o.stickers) {
       const n = v3(st.normal);
       const pts = st.poly.map(v3);
-      const mat = new THREE.MeshStandardMaterial({ color: UNKNOWN_HEX, roughness: 0.32, metalness: 0.02, side: THREE.DoubleSide });
+      const mat = new THREE.MeshStandardMaterial({ color: UNKNOWN_HEX, roughness: 0.3, side: THREE.DoubleSide });
       let mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
       if (st.facets && st.normals) {
         mesh = new THREE.Mesh(shadedGeometry(st.facets, st.normals, o.radius * 0.003), mat);
+        this.outlines[st.index] = st.outline?.map(v3) ?? outlineOf(st.facets);
       } else if (st.facets) {
         // superfície curva: os pedacinhos juntos, com os vértices compartilhados (sombra suave)
         mesh = new THREE.Mesh(curvedGeometry(st.facets, o.radius * 0.004, st.walls), mat);
+        this.outlines[st.index] = outlineOf(st.facets);
       } else if (o.stickerRound) {
         const r = roundedSticker(pts, n, 0.9, o.stickerRound);
         mesh = new THREE.Mesh(r.geo, mat);
+        this.outlines[st.index] = r.outline;
         mesh.position.copy(r.center.clone().add(n.clone().multiplyScalar(o.radius * 0.004)));
         mesh.quaternion.copy(r.quat);
       } else {
         const c = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
         const local = pts.map((p) => p.clone().sub(c).multiplyScalar(0.91));
         mesh = new THREE.Mesh(polyGeometry(local), mat);
+        this.outlines[st.index] = local;
         mesh.position.copy(c.clone().add(n.clone().multiplyScalar(o.radius * 0.006)));
       }
       mesh.userData.index = st.index;
@@ -275,36 +254,16 @@ export class PolyView implements PuzzleView {
     }
     this.setState(this.state);
 
-    const el = this.renderer.domElement;
-    let down: { x: number; y: number; t: number } | null = null;
-    el.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY, t: performance.now() }));
-    el.addEventListener('pointerup', (e) => {
-      if (!down) return;
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 600 && this.clickCb) {
-        const idx = this.pick(e);
-        if (idx >= 0) this.clickCb(idx);
-      }
-      down = null;
-    });
-    el.addEventListener('pointermove', (e) => {
-      if (!this.interactive) return;
-      const idx = this.pick(e);
-      if (idx !== this.hovered) {
-        this.hovered = idx;
-        el.style.cursor = idx >= 0 ? 'pointer' : 'grab';
+    this.stage.listen({
+      pick: (e) => this.pick(e),
+      tap: (i) => this.clickCb?.(i),
+      hover: (i) => {
+        this.hovered = i;
         this.refreshColors();
-      }
+      },
+      canTap: () => !!this.clickCb,
+      canHover: () => this.interactive,
     });
-    el.addEventListener('pointerleave', () => {
-      if (this.hovered !== -1) {
-        this.hovered = -1;
-        this.refreshColors();
-      }
-    });
-    this.ro = new ResizeObserver(() => this.resize());
-    this.ro.observe(this.element);
-    this.resize();
-    this.loop();
   }
 
   private buildBody(faces: THREE.Vector3[][]) {
@@ -338,55 +297,34 @@ export class PolyView implements PuzzleView {
   }
 
   private pick(e: PointerEvent): number {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    const v = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-    this.raycaster.setFromCamera(v, this.camera);
-    const hits = this.raycaster.intersectObjects([this.body, ...this.pieceMeshes, ...this.stickerMeshes], false);
-    const h = hits[0];
+    const h = this.stage.hit(e, [this.body, ...this.pieceMeshes, ...this.stickerMeshes]);
     return h && typeof h.object.userData.index === 'number' ? h.object.userData.index : -1;
   }
 
-  private resize() {
-    const w = this.element.clientWidth || 1, h = this.element.clientHeight || 1;
-    this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    const fit = w / h < 1 ? 1 / Math.max(w / h, 0.55) : 1;
-    this.camera.zoom = 1 / Math.min(fit, 1.6);
-    this.camera.updateProjectionMatrix();
-    this.dirty = 2;
+  private tick(now: number): boolean {
+    this.arrow.tick(now);
+    if (this.highlight.size) this.frameMat.opacity = framePulse(now);
+    return this.highlight.size > 0 || this.arrow.active;
   }
 
-  /** quadros que ainda precisam ser desenhados (algo mudou na cena) */
-  private dirty = 2;
-
-  private loop = () => {
-    if (this.disposed) return;
-    this.raf = requestAnimationFrame(this.loop);
-    const tween = !!this.camTween;
-    this.updateCamTween();
-    const moved = this.controls.update();
-    this.arrow.tick(performance.now());
-    if (this.highlight.size) {
-      const t = performance.now() / 1000;
-      const k = 0.18 + 0.17 * (0.5 + 0.5 * Math.sin(t * 4.5));
-      for (const i of this.highlight) this.stickerMeshes[i]?.material.emissive.setRGB(k, k, k);
+  /** a moldura branca dos adesivos em foco (presa ao adesivo: gira junto com ele) */
+  private updateFrames() {
+    for (const [i, f] of this.frames) f.visible = this.highlight.has(i);
+    for (const i of this.highlight) {
+      const m = this.stickerMeshes[i], line = this.outlines[i];
+      if (!m || this.frames.has(i) || line.length < 3) continue;
+      const f = new THREE.Mesh(frameGeometry(line, this.o.radius * 0.014), this.frameMat);
+      m.add(f);
+      this.frames.set(i, f);
     }
-    // com o cubo parado, não redesenha nada (poupa bateria e processador)
-    if (!(moved || tween || this.dirty > 0 || this.highlight.size || this.arrow.active)) return;
-    if (this.dirty > 0) this.dirty--;
-    this.renderer.render(this.scene, this.camera);
-  };
+  }
 
   private refreshColors() {
-    this.dirty = 2;
     const dim = this.highlight.size > 0;
     const colors = this.morphColors ?? this.state;
-    this.stickerMeshes.forEach((m, i) => {
-      m.material.color.set(this.o.palette[colors[i]] ?? UNKNOWN_HEX);
-      m.material.emissive.setRGB(0, 0, 0);
-      if (dim && !this.highlight.has(i)) m.material.color.multiplyScalar(0.33);
-      if (i === this.hovered) m.material.emissive.setRGB(0.25, 0.25, 0.25);
-    });
+    this.stickerMeshes.forEach((m, i) => stickerColor(m.material.color, this.o.palette[colors[i]], { dimmed: dim && !this.highlight.has(i), hovered: i === this.hovered }));
+    this.updateFrames();
+    this.stage.invalidate();
   }
 
   setState(state: PuzzleState) {
@@ -427,17 +365,17 @@ export class PolyView implements PuzzleView {
   }
   setInteractive(paint: boolean) {
     this.interactive = paint;
-    this.renderer.domElement.style.cursor = paint ? 'grab' : '';
+    this.stage.canvas.style.cursor = paint ? 'grab' : '';
   }
   setAutoRotate(on: boolean) {
-    this.controls.autoRotate = on;
+    this.stage.controls.autoRotate = on;
   }
 
   /** escolhe, entre as vistas diagonais, a que mostra melhor os adesivos em foco */
   focusCamera(stickers: number[]) {
     if (!stickers.length) return;
     const normals = stickers.map((i) => v3(this.o.stickers.find((s) => s.index === i)!.normal));
-    const cur = this.camera.position.clone().normalize();
+    const cur = this.stage.camera.position.clone().normalize();
     let best = this.defaultCamPos.clone().normalize(), bestScore = -Infinity;
     for (const d0 of this.o.viewDirs) {
       const d = v3(d0).normalize();
@@ -448,49 +386,18 @@ export class PolyView implements PuzzleView {
         best = d;
       }
     }
-    if (cur.angleTo(best) < 0.07) return;
-    const dist = this.camera.position.length();
-    this.camTween = { from: this.camera.position.clone(), to: best.multiplyScalar(dist), t0: performance.now(), dur: 650 };
+    this.stage.lookFrom(best);
   }
 
-  private cameraSettled(): Promise<void> {
-    if (!this.camTween) return Promise.resolve();
-    return new Promise((resolve) => this.camWaiters.push(() => setTimeout(resolve, 180)));
-  }
-  private releaseCamWaiters() {
-    const w = this.camWaiters;
-    this.camWaiters = [];
-    w.forEach((f) => f());
-  }
-  private updateCamTween() {
-    const tw = this.camTween;
-    if (!tw) return;
-    const t = Math.min(1, (performance.now() - tw.t0) / tw.dur);
-    const k = easeInOut(t);
-    const len = tw.from.length() + (tw.to.length() - tw.from.length()) * k;
-    const a = tw.from.clone().normalize();
-    const full = new THREE.Quaternion().setFromUnitVectors(a, tw.to.clone().normalize());
-    const q = new THREE.Quaternion().slerpQuaternions(new THREE.Quaternion(), full, k);
-    this.camera.position.copy(a.applyQuaternion(q).multiplyScalar(len));
-    this.controls.target.set(0, 0, 0);
-    if (t >= 1) {
-      this.camTween = null;
-      this.releaseCamWaiters();
-    }
-  }
   resetCamera() {
-    this.camTween = null;
-    this.releaseCamWaiters();
-    this.camera.position.copy(this.defaultCamPos);
-    this.controls.target.set(0, 0, 0);
-    this.controls.update();
+    this.stage.resetCamera();
   }
 
   showMoveHint(move: string | null) {
-    this.dirty = 2;
+    this.stage.invalidate();
     if (move === this.hintMove) return;
     this.hintMove = move;
-    if (!move) return this.arrow.set(null, this.camera.position);
+    if (!move) return this.arrow.set(null, this.stage.viewPos);
     const info = this.o.moveInfo(move);
     let layer: { pos: THREE.Vector3; normal: THREE.Vector3 }[];
     if (this.o.morph) {
@@ -511,17 +418,16 @@ export class PolyView implements PuzzleView {
           normal: v3(s.normal).normalize(),
         }));
     }
-    const view = this.camTween ? this.camTween.to : this.camera.position;
-    this.arrow.set(arrowFor(v3(info.axis), info.angle, layer, this.o.radius), view);
+    this.arrow.set(arrowFor(v3(info.axis), info.angle, layer, this.o.radius), this.stage.viewPos);
   }
 
   animateMove(move: string, durationMs: number): Promise<void> {
-    this.queue = this.queue.then(() => (durationMs > 0 ? this.cameraSettled() : undefined)).then(() => this.runMove(move, durationMs));
+    this.queue = this.queue.then(() => (durationMs > 0 ? this.stage.settled() : undefined)).then(() => this.runMove(move, durationMs));
     return this.queue;
   }
 
   private runMove(move: string, durationMs: number): Promise<void> {
-    if (this.disposed) return Promise.resolve();
+    if (this.stage.disposed) return Promise.resolve();
     this.showMoveHint(null);
     const finish = () => {
       const map = this.o.locationMap(move);
@@ -562,8 +468,8 @@ export class PolyView implements PuzzleView {
     return new Promise((resolve) => {
       const t0 = performance.now();
       const step = () => {
-        if (this.disposed) return resolve();
-        this.dirty = 2;
+        if (this.stage.disposed) return resolve();
+        this.stage.invalidate();
         const t = Math.min(1, (performance.now() - t0) / dur);
         pivot.quaternion.setFromAxisAngle(axis, info.angle * easeInOut(t));
         if (t < 1) {
@@ -598,13 +504,7 @@ export class PolyView implements PuzzleView {
   }
 
   dispose() {
-    this.disposed = true;
     this.arrow.clear();
-    this.releaseCamWaiters();
-    cancelAnimationFrame(this.raf);
-    this.ro.disconnect();
-    this.controls.dispose();
-    this.renderer.dispose();
-    this.element.remove();
+    this.stage.dispose();
   }
 }

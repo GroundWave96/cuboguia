@@ -8,10 +8,10 @@ export function holdBadgeHeight(badge: HTMLElement) {
   const ro = new ResizeObserver(() => {
     if (!badge.isConnected) return ro.disconnect();
     const h = badge.offsetHeight;
-    if (h > max + 0.5) {
-      max = h;
-      badge.style.minHeight = `${h}px`;
-    }
+    if (h <= max + 0.5) return;
+    max = h;
+    // no quadro seguinte: mudar o tamanho aqui dentro faz o Safari acusar um laço do observador
+    requestAnimationFrame(() => (badge.style.minHeight = `${max}px`));
   });
   ro.observe(badge);
 }

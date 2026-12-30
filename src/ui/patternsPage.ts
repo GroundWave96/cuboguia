@@ -39,7 +39,7 @@ export async function renderPatterns(app: HTMLElement, puzzleId = 'cube3') {
     <article class="pt-card card" data-p="${p.id}" id="${p.id}">
       <button type="button" class="pt-pic" data-play="${p.id}" aria-label="${tr(`Montar o padrão ${p.name()} no 3D`, `Build the ${p.name()} pattern in 3D`, `Hacer el patrón ${p.name()} en 3D`)}">${patternIcon(impl, n, p.alg)}<span class="al-play">${icon('play')}</span></button>
       <div class="pt-body">
-        <h3>${p.name()}</h3>
+        <h2>${p.name()}</h2>
         <p>${p.about()}</p>
         <div class="pt-alg">${p.alg
           .split(' ')

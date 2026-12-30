@@ -135,6 +135,19 @@ async function route() {
   }
 }
 
+// a página ficou aberta durante uma publicação e pediu um arquivo da versão antiga, que não existe
+// mais: recarrega (uma vez só) para pegar a versão nova
+window.addEventListener('vite:preloadError', (e) => {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('cubo:reload') ?? 0) < 30_000) return;
+    sessionStorage.setItem('cubo:reload', String(Date.now()));
+  } catch {
+    return; // sem armazenamento não dá para saber se já tentou
+  }
+  e.preventDefault();
+  location.reload();
+});
+
 // links "rolar até uma seção" da página inicial
 document.addEventListener('click', (e) => {
   const a = (e.target as HTMLElement).closest<HTMLElement>('[data-scroll]');

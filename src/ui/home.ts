@@ -197,7 +197,7 @@ export function renderHome(app: HTMLElement) {
     <div class="stat"><b data-count="${available.length}">0</b><span>puzzles</span></div>
     <div class="stat"><b data-count="" id="stat-methods">0</b><span>${tr('métodos de solução', 'solving methods', 'métodos de solución')}</span></div>
     <div class="stat"><b data-count="2">0</b><span>${tr('jeitos de informar as cores', 'ways to enter the colors', 'formas de indicar los colores')}</span></div>
-    <div class="stat"><b data-count="100" data-suffix="%">0</b><span>${tr('grátis, direto no navegador', 'free, right in your browser', 'gratis, directo en el navegador')}</span></div>
+    <div class="stat"><b>100%</b><span>${tr('grátis, direto no navegador', 'free, right in your browser', 'gratis, directo en el navegador')}</span></div>
   </section>
 
   <section class="page" id="como-funciona">
@@ -315,15 +315,14 @@ export function renderHome(app: HTMLElement) {
   app.querySelectorAll('.reveal').forEach((el) => io.observe(el));
   function countUp(el: HTMLElement) {
     const target = Number(el.dataset.count || 0);
-    const suffix = el.dataset.suffix ?? '';
     if (reduceMotion || !target) {
-      el.textContent = target + suffix;
+      el.textContent = String(target);
       return;
     }
     const t0 = performance.now();
     const tick = () => {
       const k = Math.min(1, (performance.now() - t0) / 1100);
-      el.textContent = Math.round(target * (1 - Math.pow(1 - k, 3))) + suffix;
+      el.textContent = Math.round(target * (1 - Math.pow(1 - k, 3))) + '';
       if (k < 1) requestAnimationFrame(tick);
     };
     tick();

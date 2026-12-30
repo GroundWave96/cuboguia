@@ -102,6 +102,12 @@ function saveName(n: string) {
   }
 }
 
+/** tamanho típico do embaralho de cada puzzle: movimentos, letras e altura do desenho (px) */
+const SCRAMBLE_SIZE: Record<string, [number, number, number]> = {
+  cube2: [15, 39, 113], cube3: [25, 65, 113], cube4: [40, 125, 113], cube5: [60, 190, 113], cube6: [80, 267, 113], cube7: [100, 331, 113],
+  pyraminx: [14, 34, 120], skewb: [11, 27, 113], megaminx: [45, 165, 70], kilominx: [30, 107, 70], mastermorphix: [22, 65, 120],
+};
+
 export async function renderTimer(app: HTMLElement, params = new URLSearchParams()) {
   const available = PUZZLES.filter((p) => p.available);
   const cfg = loadCfg();
@@ -112,6 +118,7 @@ export async function renderTimer(app: HTMLElement, params = new URLSearchParams
 
   app.innerHTML = `
   <section class="page timer-page">
+    <h1 class="sr-only">${tr('Cronômetro', 'Timer', 'Cronómetro')}</h1>
     <div class="tm-top">
       <a class="back tm-back" href="${homePath()}">← ${tr('Início', 'Home', 'Inicio')}</a>
       <div class="tm-puzzles" role="tablist" aria-label="Puzzle">
@@ -432,6 +439,18 @@ export async function renderTimer(app: HTMLElement, params = new URLSearchParams
     scrText.textContent = scramble.join(' ');
     scrText.classList.toggle('long', scramble.length > 30);
     renderPreview();
+  }
+  /**
+   * Enquanto o puzzle carrega, o cartão já fica do tamanho que vai ter (um embaralho invisível
+   * do mesmo comprimento e o lugar do desenho): a área do tempo não pula quando ele chega.
+   */
+  function holdScrambleSpace(id: string) {
+    const [moves, chars, net] = SCRAMBLE_SIZE[id] ?? SCRAMBLE_SIZE.cube3;
+    const word = '0'.repeat(Math.max(1, Math.round(chars / moves) - 1));
+    scrText.innerHTML = `<span class="sr-only">${tr('Carregando…', 'Loading…', 'Cargando…')}</span><span class="tm-scr-hold" aria-hidden="true">${`${word} `.repeat(moves)}</span>`;
+    scrText.classList.toggle('long', moves > 30);
+    preview.hidden = !cfg.preview;
+    preview.innerHTML = `<span class="net-mini" style="height:${net}px"></span>`;
   }
   function renderPreview() {
     preview.hidden = !cfg.preview || !impl;
@@ -813,7 +832,7 @@ export async function renderTimer(app: HTMLElement, params = new URLSearchParams
     renderOpts();
     renderStats();
     paint();
-    scrText.textContent = tr('Carregando…', 'Loading…', 'Cargando…');
+    holdScrambleSpace(id);
     const im = await loadPuzzle(id);
     if (!alive || cfg.puzzle !== id) return;
     impl = im;

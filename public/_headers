@@ -1,6 +1,5 @@
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
-
+# /assets fica sem cache longo de propósito: ele valeria também para a resposta de um arquivo que
+# não existe mais. Quem já abriu o site usa os arquivos guardados pelo service worker.
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 

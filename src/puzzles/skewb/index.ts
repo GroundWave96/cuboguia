@@ -121,20 +121,8 @@ const skewb: PuzzleImpl = {
       moveInfo: (m) => ({ axis: geo.axis(m), angle: geo.moveAngle(m), layer: geo.layer(m), cut: 0 }),
       // diagonal mostrando cima, frente e direita (o canto de referência no meio)
       defaultDir: [0.85, 0.75, 1],
-      // vistas candidatas: faces, cantos e meios das arestas do cubo
-      viewDirs: [
-        ...geo.stickers.filter((s) => s.kind === 'center').map((s) => s.normal),
-        ...geo.corners.map((c) => c.vertex),
-        ...[0, 1, 2].flatMap((zero) =>
-          [1, -1].flatMap((a) => [1, -1].map((b) => {
-            const v: V3 = [0, 0, 0];
-            const others = [0, 1, 2].filter((i) => i !== zero);
-            v[others[0]] = a;
-            v[others[1]] = b;
-            return v;
-          })),
-        ),
-      ],
+      // as 8 diagonais (sempre 3 faces à mostra; olhar uma face de frente deixa o Skewb chapado)
+      viewDirs: [1, -1].flatMap((x) => [1, -1].flatMap((y) => [1, -1].map((z): V3 => [0.85 * x, 0.75 * y, z]))),
       radius: H * 1.25,
     }),
   net: [],

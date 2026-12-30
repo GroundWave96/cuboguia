@@ -8,7 +8,7 @@ import { FACE_FRAME, invertMove, parseMove } from '../nxn/geometry';
 import { PolyView } from '../poly/PolyView';
 import { PYRA_COLORS, PYRA_COLOR_HEX } from '../pyraminx/colors';
 import { buildMorphNet, buildMorphScan, morphPieces, tetraFaces } from './layout';
-import { NORMALS, ROTS, VERTEX, applyPieces, isPieces, movingPieces, pieceColors, rotsOf, solvedPieces, solvedPyramid, toPyramid, type V3 } from './model';
+import { ROTS, applyPieces, isPieces, movingPieces, pieceColors, rotsOf, solvedPieces, solvedPyramid, toPyramid, type V3 } from './model';
 import { solveMorph, toPieces } from './solver';
 import { validateMorph } from './validate';
 
@@ -154,8 +154,10 @@ const mastermorphix: PuzzleImpl = {
       },
       // de frente, um pouco de cima e da direita (como o cubo)
       defaultDir: [-0.55, 0.75, 1],
-      viewDirs: [...NORMALS, ...VERTEX, [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0.62, 0.5, 1]],
+      // diagonais um pouco tortas: bem de frente para uma face ou uma ponta, o volume some
+      viewDirs: [1, -1].flatMap((x) => [1, -1].flatMap((y) => [1, -1].map((z): V3 => [0.55 * x, 0.75 * y, z]))),
       radius: 1.08,
+      camDist: 4.6,
       morph: {
         layout: (s) => (isPieces(s) ? { rots: rotsOf(s).map((r) => ROTS[r]), colors: pieceColors(s) } : null),
         moving: (s, m) => movingPieces(isPieces(s) ? s : solvedPieces(), m),

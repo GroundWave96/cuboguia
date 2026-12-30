@@ -97,7 +97,10 @@ export async function renderSolve(app: HTMLElement, puzzleId: string, params: UR
         ${steps.length ? `<button type="button" class="btn ghost sm share-tut" data-act="share" title="${tr('Mandar o link deste tutorial (o mesmo cubo e a mesma solução)', 'Send a link to this tutorial (same cube, same solution)', 'Enviar un enlace a este tutorial (mismo cubo, misma solución)')}">${icon('share')}<span>${tr('Compartilhar', 'Share', 'Compartir')}</span></button>` : ''}
       </div>
       <h1>${tr(`Tutorial: resolvendo seu ${def.short}`, `Tutorial: solving your ${def.short}`, `Tutorial: resolviendo tu ${def.short}`)}</h1>
-      <p>${sol.method} · <b>${steps.length}</b> ${plural(steps.length, 'passo', 'passos', 'step', 'steps', 'paso', 'pasos')} · <b>${flat.length}</b> ${plural(flat.length, 'movimento', 'movimentos', 'move', 'moves', 'movimiento', 'movimientos')}. ${impl.holdHint} ${tr('Mantenha essa posição o tempo todo.', 'Keep it in this position the whole time.', 'Mantenlo en esta posición todo el tiempo.')}</p>
+      <div class="sol-text">
+      <p class="sol-info">${sol.method} · <b>${steps.length}</b> ${plural(steps.length, 'passo', 'passos', 'step', 'steps', 'paso', 'pasos')} · <b>${flat.length}</b> ${plural(flat.length, 'movimento', 'movimentos', 'move', 'moves', 'movimiento', 'movimientos')}.</p>
+      <p class="sol-hold">${impl.holdHint} ${tr('Mantenha essa posição o tempo todo.', 'Keep it in this position the whole time.', 'Mantenlo en esta posición todo el tiempo.')}</p>
+      </div>
       <div class="method-switch" role="group" aria-label="${tr('Método', 'Method', 'Método')}">
         ${impl.methods
           .map(

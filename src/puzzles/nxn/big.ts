@@ -37,10 +37,28 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 // ---------------------------------------------------------------------------
 // Notação: "2R", "3Uw2", "M'"... → camada e quantidade de quartos de volta
 const MOVE_RE = /^(\d*[URFDLBMES]w?)(['2]?)$/;
-const keyOf = (m: string) => MOVE_RE.exec(m)![1];
-const amount = (m: string) => ({ '': 1, "'": 3, '2': 2 })[MOVE_RE.exec(m)![2] as '' | "'" | '2'];
-const axisOf = (m: string) => AXIS[m.replace(/[^URFDLBMES]/g, '')];
-export const invBig = (m: string) => keyOf(m) + ['', '', '2', ''][amount(m)] + (amount(m) === 1 ? "'" : '');
+interface MoveInfo {
+  key: string;
+  amount: number;
+  axis: number;
+  inv: string;
+}
+/** são poucas dezenas de giros, consultados centenas de milhares de vezes ao montar as tabelas */
+const infos = new Map<string, MoveInfo>();
+function moveInfo(m: string): MoveInfo {
+  let i = infos.get(m);
+  if (!i) {
+    const [, key, suffix] = MOVE_RE.exec(m)!;
+    const n = { '': 1, "'": 3, '2': 2 }[suffix as '' | "'" | '2'];
+    i = { key, amount: n, axis: AXIS[m.replace(/[^URFDLBMES]/g, '')], inv: key + ['', "'", '2', ''][n] };
+    infos.set(m, i);
+  }
+  return i;
+}
+const keyOf = (m: string) => moveInfo(m).key;
+const amount = (m: string) => moveInfo(m).amount;
+const axisOf = (m: string) => moveInfo(m).axis;
+export const invBig = (m: string) => moveInfo(m).inv;
 const withAmount = (k: string, t: number) => k + ['', '', '2', "'"][t];
 
 /** junta giros seguidos da mesma camada ("U U" → "U2", "U U'" → nada) */
@@ -292,14 +310,13 @@ function bigCube(n: number) {
 
 /** fecha uma lista de ciclos-base por conjugação com giros: [Z', ciclo, Z] leva o ciclo para Z(p) */
 function closeCycles(cube: BigCube, base: Cycle3[]): Cycle3[] {
-  const key = (p: number[]) => {
-    const k = p.indexOf(Math.min(...p));
-    return `${p[k]},${p[(k + 1) % 3]},${p[(k + 2) % 3]}`;
-  };
-  const seen = new Map<string, Cycle3>();
+  const N = cube.N;
+  /** o mesmo ciclo, comece por onde começar: a menor posição vem primeiro */
+  const key = (a: number, b: number, c: number) => (a < b && a < c ? (a * N + b) * N + c : b < c ? (b * N + c) * N + a : (c * N + a) * N + b);
+  const seen = new Map<number, Cycle3>();
   let frontier: Cycle3[] = [];
   for (const c of base.sort((a, b) => a.moves.length - b.moves.length)) {
-    const k = key(c.p);
+    const k = key(...c.p);
     if (!seen.has(k)) {
       seen.set(k, c);
       frontier.push(c);
@@ -310,10 +327,10 @@ function closeCycles(cube: BigCube, base: Cycle3[]): Cycle3[] {
     const next: Cycle3[] = [];
     for (const c of frontier)
       for (const [z, lz] of locs) {
-        const p: [number, number, number] = [lz[c.p[0]], lz[c.p[1]], lz[c.p[2]]];
-        const k = key(p);
+        const a = lz[c.p[0]], b = lz[c.p[1]], d = lz[c.p[2]];
+        const k = key(a, b, d);
         if (seen.has(k)) continue;
-        const nc = { p, moves: simplifyBig([invBig(z), ...c.moves, z]) };
+        const nc: Cycle3 = { p: [a, b, d], moves: simplifyBig([invBig(z), ...c.moves, z]) };
         seen.set(k, nc);
         next.push(nc);
       }
@@ -322,10 +339,10 @@ function closeCycles(cube: BigCube, base: Cycle3[]): Cycle3[] {
   return [...seen.values()];
 }
 
-/** para onde vai cada adesivo de `watch` com uma sequência: dest[i] (sem montar a permutação inteira) */
-function traceSources(cube: BigCube, moves: string[], i: number): number {
+/** de onde vem o adesivo que termina na posição `i` depois da sequência (sem montar a permutação inteira) */
+function traceSources(perms: Int32Array[], i: number): number {
   let src = i;
-  for (let k = moves.length - 1; k >= 0; k--) src = cube.geo.permutation(moves[k])[src];
+  for (let k = perms.length - 1; k >= 0; k--) src = perms[k][src];
   return src;
 }
 
@@ -340,19 +357,20 @@ function centerCycles(cube: BigCube): Cycle3[][] {
   const tryComm = (x: string, y: string, z: string) => {
     if (axisOf(x) === axisOf(y)) return;
     const raw = [x, y, inv(x), z, x, inv(y), inv(x), inv(z)];
+    const perms = raw.map((m) => cube.geo.permutation(m));
     const moved: number[] = [];
     for (const i of centers) {
-      if (traceSources(cube, raw, i) !== i) {
+      if (traceSources(perms, i) !== i) {
         moved.push(i);
         if (moved.length > 3) return;
       }
     }
     if (moved.length !== 3) return;
-    for (const f of fixed) if (traceSources(cube, raw, f) !== f) return;
+    for (const f of fixed) if (traceSources(perms, f) !== f) return;
     const o = cube.centerOrbit[moved[0]];
     if (moved.some((i) => cube.centerOrbit[i] !== o)) return;
     // ordem do ciclo: a peça em p0 vai para onde?
-    const dest = (i: number) => moved.find((j) => traceSources(cube, raw, j) === i)!;
+    const dest = (i: number) => moved.find((j) => traceSources(perms, j) === i)!;
     const p0 = moved[0];
     base[o].push({ p: [p0, dest(p0), dest(dest(p0))], moves: simplifyBig(raw) });
   };
@@ -378,9 +396,10 @@ function wingCycles(cube: BigCube): Cycle3[][] {
       for (const z of cube.OUTER) {
         if (axisOf(y) === axisOf(z) || axisOf(x) === axisOf(y)) continue;
         const raw = simplifyBig([x, y, z, invBig(y), invBig(x), y, invBig(z), invBig(y)]);
+        const perms = raw.map((m) => cube.geo.permutation(m));
         const moved: number[] = [];
         for (const i of all)
-          if (traceSources(cube, raw, i) !== i) {
+          if (traceSources(perms, i) !== i) {
             moved.push(i);
             if (moved.length > 6) break;
           }
@@ -388,7 +407,7 @@ function wingCycles(cube: BigCube): Cycle3[][] {
         const w0 = moved.filter(cube.isWingPos);
         if (w0.length !== 3) continue;
         const o = cube.wingOrbit[w0[0]];
-        const dest = (i: number) => w0.find((j) => traceSources(cube, raw, j) === i)!;
+        const dest = (i: number) => w0.find((j) => traceSources(perms, j) === i)!;
         base[o].push({ p: [w0[0], dest(w0[0]), dest(dest(w0[0]))], moves: raw });
       }
   cube.lazy.wingCycles = base.map((b) => closeCycles(cube, b));

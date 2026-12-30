@@ -20,8 +20,8 @@ jobs:
       - run: npm ci
       - name: Build (tipos + testes de unidade + site)
         run: npm run build
-      - name: Instalar o Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Instalar o Chromium e o WebKit
+        run: npx playwright install --with-deps chromium webkit
       - name: Testes de navegador
         run: npm run e2e
       - name: Relatório (quando falha)
